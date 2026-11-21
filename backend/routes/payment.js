@@ -196,6 +196,163 @@ router.post("/create-order", async (req, res) => {
 
 });
 
+// ---------------------------------------------------------------------------
+// /verify vs. the payment.captured webhook
+//
+// Razorpay calls the webhook server-to-server at about the same moment the
+// customer's browser calls /verify, so either can reach the order first
+// (routes/paymentWebhook.js recovers the order from payment_intents). Whoever
+// loses is not looking at a failed payment: the order exists, or is being
+// created by the other side. These helpers let /verify answer that case with
+// the existing order instead of a 400, without ever creating a second one --
+// orders.payment_id is unique and the CREATED -> PAID claim stays the only
+// gate to order creation.
+// ---------------------------------------------------------------------------
+
+// After losing the claim, wait up to ORDER_POLL_ATTEMPTS * ORDER_POLL_INTERVAL_MS
+// (2.5s) for the other side to insert the order before answering "pending".
+const ORDER_POLL_ATTEMPTS = 5;
+const ORDER_POLL_INTERVAL_MS = 500;
+
+// Every value payment_intents.status takes in this codebase. A lost claim can
+// only mean one of these (CREATED if the webhook claimed and then reverted
+// after a transient failure). Any other value is not a state this flow
+// produces, so it keeps the pre-existing refusal instead of being guessed at.
+const IN_FLIGHT_INTENT_STATUSES = new Set(["CREATED", "PAID", "ORDER_CREATED"]);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A failed read is reported as "no order found" rather than thrown: the callers
+// either already tolerate that (the first check) or treat it as "not there yet"
+// and keep waiting, so a blip never turns an in-progress payment into a 500.
+async function lookupOrderByPaymentId(paymentId) {
+    const { data, error } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("payment_id", paymentId)
+        .maybeSingle();
+
+    if (error) {
+        console.error("Razorpay verify: order lookup by payment_id failed.", {
+            paymentId,
+            error,
+        });
+
+        return null;
+    }
+
+    return data;
+}
+
+// Answers from an order that already exists for this payment. The order is
+// only ever returned to the user it belongs to; for anyone else the answer is
+// the same generic failure a bad signature gets, so nothing about the order
+// (or that it exists) is revealed. Writes nothing.
+function respondWithExistingOrder(res, order, userId) {
+    if (order.user_id !== userId) {
+        console.error(
+            "Razorpay verify: payment_id belongs to another user's order.",
+            { paymentId: order.payment_id }
+        );
+
+        return res.status(400).json({
+            error: "Payment verification failed"
+        });
+    }
+
+    return res.status(200).json({
+        success: true,
+        alreadyCreated: true,
+        order
+    });
+}
+
+// /verify lost the CREATED -> PAID claim: the webhook (or a concurrent
+// /verify) holds it. Re-read the order, and if the intent says the other side
+// is still working, wait briefly for it to appear.
+async function resolveLostClaim(res, { intentId, paymentId, userId }) {
+    let order = await lookupOrderByPaymentId(paymentId);
+
+    if (!order) {
+        const { data: current, error: statusError } = await supabase
+            .from("payment_intents")
+            .select("status")
+            .eq("id", intentId)
+            .maybeSingle();
+
+        // A failed read does not change the fact that the claim was lost, so
+        // only a successfully read, unexpected status opts out of waiting.
+        if (!statusError && (!current || !IN_FLIGHT_INTENT_STATUSES.has(current.status))) {
+            return res.status(400).json({
+                error: "Payment already verified or in progress"
+            });
+        }
+
+        for (
+            let attempt = 1;
+            attempt <= ORDER_POLL_ATTEMPTS && !order;
+            attempt++
+        ) {
+            await sleep(ORDER_POLL_INTERVAL_MS);
+            order = await lookupOrderByPaymentId(paymentId);
+        }
+    }
+
+    if (order) {
+        return respondWithExistingOrder(res, order, userId);
+    }
+
+    // The payment is captured (checked before the claim) and the other side
+    // holds the intent, so this is "not finished yet", never "failed".
+    return respondOrderPending(res);
+}
+
+// The one answer for "the payment is real but the order is not there yet":
+// the webhook is still creating it, or Razorpay has not captured the payment
+// yet. The frontend keys on `code` to keep the cart and re-check, instead of
+// reporting a failed payment.
+function respondOrderPending(res) {
+    return res.status(409).json({
+        success: false,
+        code: "ORDER_PENDING",
+        message: "Payment received. Order confirmation is pending."
+    });
+}
+
+// The payment is `authorized` but not yet `captured`. Orders are created with
+// payment_capture: 1, so Razorpay captures on its own moments later and then
+// sends payment.captured, which creates the order (or a repeat of this call
+// does). That is a payment in progress, not a failed one -- but only for a
+// payment that is genuinely this student's and for the right amount, so the
+// same ownership and amount checks the captured path applies are applied here
+// before anything is reported as "received".
+//
+// Deliberately does NOT claim the intent and does NOT create an order: nothing
+// is captured yet, and the claim belongs to whichever side sees the capture.
+async function respondToAuthorizedPayment(res, { payment, razorpayOrderId, userId }) {
+    const { data: intent, error: intentFetchError } = await supabase
+        .from("payment_intents")
+        .select("*")
+        .eq("razorpay_order_id", razorpayOrderId)
+        .maybeSingle();
+
+    if (intentFetchError) throw intentFetchError;
+
+    if (!intent || intent.user_id !== userId) {
+        return res.status(400).json({
+            error: "Payment intent not found"
+        });
+    }
+
+    if (payment.amount !== Math.round(intent.total_amount * 100)) {
+        return res.status(400).json({
+            error: "Payment amount mismatch"
+        });
+    }
+
+    return respondOrderPending(res);
+}
+
 // Verify Razorpay Payment
 router.post("/verify", async (req, res) => {
 
@@ -301,17 +458,16 @@ router.post("/verify", async (req, res) => {
 
         }
 
-        // Check if this payment was already used
-        const { data: existingOrder } = await supabase
-            .from("orders")
-            .select("id")
-            .eq("payment_id", razorpay_payment_id)
-            .maybeSingle();
+        // Has this payment already produced an order? Usually that is the
+        // webhook having won the race against this call: the customer paid and
+        // the order exists, so answer with it (to its owner only) rather than
+        // an error. Nothing is created or changed here. The signature above
+        // already proves this is a real Razorpay payment, and an order can only
+        // exist for a captured one, so Razorpay is not consulted again.
+        const existingOrder = await lookupOrderByPaymentId(razorpay_payment_id);
 
         if (existingOrder) {
-            return res.status(400).json({
-                error: "Order already created for this payment"
-            });
+            return respondWithExistingOrder(res, existingOrder, req.user.id);
         }
 
         // Fetch payment from Razorpay
@@ -321,6 +477,17 @@ router.post("/verify", async (req, res) => {
 
         // Verify payment is captured
         if (payment.status !== "captured") {
+            // Authorized, awaiting Razorpay's automatic capture: still in
+            // progress. Every other status (created, failed, refunded, ...)
+            // really is not a payment to confirm.
+            if (payment.status === "authorized") {
+                return await respondToAuthorizedPayment(res, {
+                    payment,
+                    razorpayOrderId: razorpay_order_id,
+                    userId: req.user.id
+                });
+            }
+
             return res.status(400).json({
                 error: "Payment not captured"
             });
@@ -358,8 +525,13 @@ router.post("/verify", async (req, res) => {
         if (claimError) throw claimError;
 
         if (!claimResult) {
-            return res.status(400).json({
-                error: "Payment already verified or in progress"
+            // The webhook (or a concurrent /verify) got here first. The claim
+            // is deliberately left alone: it is theirs, and this request must
+            // not create an order or touch the intent.
+            return await resolveLostClaim(res, {
+                intentId: intent.id,
+                paymentId: razorpay_payment_id,
+                userId: req.user.id
             });
         }
 

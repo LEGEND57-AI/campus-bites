@@ -6,26 +6,38 @@ const OrderSuccess = () => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const {
-    tokenNumber,
-    total,
-    items = [],
-    paymentMethod,
-  } = location.state;
-
-  const isCash = paymentMethod === "CASH";
+  // This page only means something when it is reached from a checkout, which
+  // hands it the order in navigation state. A direct visit, a pasted link or a
+  // bookmark has none: there is nothing true to show, so nothing is invented
+  // and the student is sent to their orders instead. (Destructuring the state
+  // before checking it threw on exactly that visit.)
+  const state =
+    location.state && typeof location.state === "object"
+      ? location.state
+      : null;
 
   useEffect(() => {
 
-    if (!location.state) {
-      navigate("/orders");
+    if (!state) {
+      // replace, so Back does not return to this page and bounce again.
+      navigate("/orders", { replace: true });
     }
 
-  }, [location.state, navigate]);
+  }, [state, navigate]);
 
-  if (!location.state) {
+  if (!state) {
     return null;
   }
+
+  const {
+    tokenNumber,
+    total,
+    paymentMethod,
+  } = state;
+
+  const items = Array.isArray(state.items) ? state.items : [];
+
+  const isCash = paymentMethod === "CASH";
 
 
   return (
@@ -115,7 +127,7 @@ const OrderSuccess = () => {
 
             <span className="font-bold text-blue-600">
 
-              ₹{total?.toFixed(2) || "0.00"}
+              ₹{typeof total === "number" ? total.toFixed(2) : "0.00"}
 
             </span>
 

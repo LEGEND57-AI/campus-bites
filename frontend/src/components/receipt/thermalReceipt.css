@@ -1,0 +1,272 @@
+/*
+ * 80mm thermal receipt layout -- high-contrast POS design.
+ *
+ * Pure black (#000) on pure white (#fff), bold throughout, ~72mm content
+ * width. Plain CSS, scoped under .thermal-receipt, so it does not depend on
+ * Tailwind classes surviving a print context and cannot affect other pages.
+ * Print-specific rules (@page size, print colours) live in
+ * thermalReceiptPrint.css and are applied only inside the print iframe
+ * created by utils/printReceipt.js.
+ *
+ * Fonts are system fonts only (no web-font download), so the receipt prints
+ * identically offline. A slight text stroke thickens Courier New's thin bold
+ * strokes for thermal/inkjet legibility.
+ */
+
+.thermal-receipt {
+  box-sizing: border-box;
+  width: 72mm; /* printable width of 80mm paper */
+  margin: 0;
+  padding: 2mm 0 3mm;
+  background: #fff;
+  color: #000;
+  font-family: "Courier Prime", "Courier New", Courier, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  -webkit-text-stroke: 0.2px #000;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.thermal-receipt *,
+.thermal-receipt *::before,
+.thermal-receipt *::after {
+  box-sizing: border-box;
+  color: #000;
+  background: transparent;
+}
+
+.thermal-receipt p {
+  margin: 0;
+}
+
+.thermal-receipt section,
+.thermal-receipt header,
+.thermal-receipt footer {
+  display: block;
+}
+
+/* ---------------- Header ---------------- */
+
+.thermal-receipt__header {
+  text-align: center;
+}
+
+.thermal-receipt__brand {
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.6px #000;
+}
+
+.thermal-receipt__canteen {
+  margin-top: 0.3mm;
+  font-size: 14.2px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.4px #000;
+}
+
+.thermal-receipt__doc-title {
+  margin-top: 0.4mm;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 3.8px;
+  text-transform: uppercase;
+}
+
+/* ---------------- Separators ---------------- */
+
+.thermal-receipt__dashed {
+  margin: 1.4mm 0;
+  border: 0;
+  border-top: 2px dashed #000;
+}
+
+.thermal-receipt__double {
+  margin: 1.3mm 0;
+  border: 0;
+  border-top: 5px double #000;
+}
+
+/* ---------------- Token ---------------- */
+
+.thermal-receipt__token-box {
+  text-align: center;
+}
+
+.thermal-receipt__token-label {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.3px #000;
+}
+
+.thermal-receipt__token {
+  margin-top: 0.6mm;
+  font-family: "Arial Black", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 39px;
+  font-weight: 900;
+  line-height: 0.95;
+  letter-spacing: -0.5px;
+  -webkit-text-stroke: 0;
+}
+
+.thermal-receipt__status {
+  display: inline-block;
+  margin-top: 2mm;
+  padding: 0.3mm 2.8mm;
+  line-height: 1.1;
+  border: 1.5px solid #000;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.3px #000;
+}
+
+/* ---------------- Label : Value rows ---------------- */
+
+/* label | colon | value. The label column width places the colon:
+   ~30mm in Order Details, ~34mm in Payment Details. */
+.thermal-receipt__kv {
+  display: grid;
+  grid-template-columns: var(--kv-label-width, 28mm) 3.5mm minmax(0, 1fr);
+  align-items: baseline;
+  padding: 0;
+}
+
+.thermal-receipt__details {
+  --kv-label-width: 28mm;
+}
+
+.thermal-receipt__payment {
+  --kv-label-width: 32.3mm;
+}
+
+/* Refund rows carry full dates; use the Order Details colon position for the
+   whole section so "Refund Date" fits on one line. */
+.thermal-receipt__payment--refund {
+  --kv-label-width: 28mm;
+}
+
+.thermal-receipt__kv-label {
+  white-space: nowrap;
+}
+
+.thermal-receipt__kv-colon {
+  text-align: center;
+}
+
+.thermal-receipt__kv-value {
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.thermal-receipt__section-title {
+  margin-bottom: 0.2mm;
+  font-size: 13.5px;
+  line-height: 1.2;
+  font-weight: 700;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.3px #000;
+}
+
+/* ---------------- Items table ---------------- */
+
+/* Item | Qty | Amount -- fixed numeric columns so quantities and prices
+   line up; the name column takes the rest and wraps long names. */
+.thermal-receipt__items-head,
+.thermal-receipt__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 13mm 20mm;
+  align-items: start;
+}
+
+.thermal-receipt__items-head {
+  padding-bottom: 0.8mm;
+  border-bottom: 2px solid #000;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.3px #000;
+}
+
+.thermal-receipt__item {
+  padding: 1mm 0 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.thermal-receipt__item + .thermal-receipt__item {
+  padding-top: 0.8mm;
+}
+
+.thermal-receipt__item-name {
+  min-width: 0;
+  padding-right: 1.5mm;
+  overflow-wrap: anywhere;
+}
+
+.thermal-receipt__qty {
+  text-align: center;
+}
+
+.thermal-receipt__amount {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ---------------- Totals ---------------- */
+
+.thermal-receipt__subtotal {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 3mm;
+}
+
+.thermal-receipt__grand-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 3mm;
+  font-size: 18.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.7px #000;
+}
+
+/* ---------------- Footer ---------------- */
+
+.thermal-receipt__footer {
+  text-align: center;
+}
+
+.thermal-receipt__thanks {
+  font-size: 18.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  text-transform: uppercase;
+  -webkit-text-stroke: 0.6px #000;
+}
+
+.thermal-receipt__collect {
+  margin-top: 0.3mm;
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+.thermal-receipt__powered {
+  margin-top: 0.4mm;
+  font-size: 11px;
+}

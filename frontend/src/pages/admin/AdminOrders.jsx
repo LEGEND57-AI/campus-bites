@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import Swal from "sweetalert2";
 import { adminAPI } from "../../services/api";
 import { showErrorModal } from "../../utils/showErrorModal";
+import OrderActionsMenu from "../../components/admin/OrderActionsMenu";
 import {
   Search,
   Download,
@@ -1258,7 +1259,7 @@ ${paymentFilter === "online"
                 <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-[150px_1fr_240px]">
                   {/* ================= TOKEN + CUSTOMER (mobile: side by side) ================= */}
 
-                  <div className="flex sm:block gap-4 sm:gap-0">
+                  <div className="relative flex sm:block gap-4 sm:gap-0">
 
                     {/* TOKEN CARD */}
                     <div className="shrink-0 w-[110px] sm:w-auto rounded-2xl border border-blue-100 bg-blue-50 p-3 sm:p-4 text-center">
@@ -1305,6 +1306,10 @@ ${paymentFilter === "online"
                         </p>
                       </div>
                     </div>
+
+                    {/* Actions menu — mobile only, floating in the row's empty
+                        top-right corner (takes no space in the row) */}
+                    <OrderActionsMenu order={order} floating className="sm:hidden" />
                   </div>
 
                   {/* ================= CENTER COLUMN ================= */}
@@ -1328,6 +1333,9 @@ ${paymentFilter === "online"
                           </p>
                         </div>
                       </div>
+
+                      {/* Actions menu — desktop, in the row's existing free space (justify-between) */}
+                      <OrderActionsMenu order={order} />
                     </div>
 
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">

@@ -10,6 +10,7 @@ import {
     Printer,
     FileDown,
 } from "lucide-react";
+import { printOrderReceipt } from "../../../utils/printOrderReceipt";
 
 const ORDER_STATUS_META = {
     Completed: {
@@ -103,6 +104,7 @@ const HistoryCard = ({ order, onViewDetails }) => {
     const handleMenuAction = (action) => {
         setMenuOpen(false);
         if (action === "view") onViewDetails(order);
+        if (action === "print") printOrderReceipt(order);
     };
 
     return (

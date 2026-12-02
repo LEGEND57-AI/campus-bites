@@ -1,0 +1,49 @@
+/*
+ * Print-only rules for the receipt print document.
+ *
+ * Injected ONLY into the isolated print iframe created by
+ * utils/printReceipt.js -- never into the main app document -- so these
+ * @page and body rules cannot affect any other page or print.
+ * The @page size itself is added per print mode by printReceipt.js.
+ */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #fff;
+  color: #000;
+}
+
+body {
+  /* Receipt sheet: 80mm wide; content itself is the 72mm printable width. */
+  width: 80mm;
+}
+
+#receipt-print-root {
+  width: 80mm;
+  padding: 0 4mm;
+  box-sizing: border-box;
+}
+
+@media print {
+  html,
+  body {
+    width: 80mm;
+    background: #fff !important;
+  }
+
+  /* Monochrome: no colours, shadows or backgrounds, whatever the browser's
+     "Background graphics" setting is. */
+  #receipt-print-root,
+  #receipt-print-root * {
+    color: #000 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  #receipt-print-root hr {
+    border-color: #000 !important;
+  }
+}
